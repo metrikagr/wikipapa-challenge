@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Wikipapa Challenge</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: linear-gradient(#16351f, #07180d);
+        color: white;
+        text-align: center;
+      }
+      header {
+        padding: 16px;
+      }
+      h1 {
+        margin: 8px 0;
+        color: #ffe66d;
+      }
+      .panel {
+        width: 900px;
+        max-width: 95%;
+        margin: 0 auto 10px;
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      input,
+      button {
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: none;
+        font-size: 15px;
+      }
+      button {
+        background: #ffe66d;
+        color: #1d2600;
+        font-weight: bold;
+        cursor: pointer;
+      }
+      .stats {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.12);
+        padding: 10px 16px;
+        border-radius: 10px;
+        min-width: 130px;
+      }
+      #game {
+        width: 900px;
+        max-width: 95%;
+        height: 480px;
+        margin: auto;
+        position: relative;
+        overflow: hidden;
+        border: 3px solid rgba(255, 255, 255, 0.8);
+        border-radius: 18px;
+        background:
+          linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+          linear-gradient(
+            90deg,
+            rgba(255, 255, 255, 0.05) 1px,
+            transparent 1px
+          ),
+          linear-gradient(#6ab04c 0%, #3d7d2f 60%, #8b5a2b 60%, #5c3a1e 100%);
+        background-size:
+          40px 40px,
+          40px 40px,
+          cover;
+      }
+      #basket {
+        width: 80px;
+        height: 60px;
+        position: absolute;
+        bottom: 25px;
+        left: 410px;
+        font-size: 62px;
+        line-height: 60px;
+        filter: drop-shadow(0 0 8px #fff);
+      }
+      .obj {
+        position: absolute;
+        top: -50px;
+        font-size: 38px;
+        line-height: 40px;
+      }
+      #message {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.65);
+        font-size: 28px;
+        font-weight: bold;
+        padding: 20px;
+      }
+      #ranking {
+        width: 900px;
+        max-width: 95%;
+        margin: 16px auto;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+      }
+      th,
+      td {
+        padding: 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      small {
+        color: #e9f5db;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>🥔 Wikipapa Challenge</h1>
+      <p>
+        Atrapa papas nativas, evita piedras y descubre cómo un juego también
+        puede generar datos.
+      </p>
+    </header>
+    <div class="panel">
+      <input id="playerName" placeholder="Escribe tu nombre" maxlength="20" />
+      <button onclick="startGame()">Iniciar juego</button>
+      <button onclick="clearScores()">Borrar ranking local</button>
+    </div>
+    <div class="stats">
+      <div class="card">Puntaje: <b id="score">0</b></div>
+      <div class="card">Tiempo: <b id="time">30</b>s</div>
+      <div class="card">Papas: <b id="potatoes">0</b></div>
+      <div class="card">Errores: <b id="errors">0</b></div>
+      <div class="card">Precisión: <b id="accuracy">0%</b></div>
+    </div>
+    <div id="game">
+      <div id="basket">🧺</div>
+      <div id="message"></div>
+    </div>
+    <section id="ranking">
+      <h2>Ranking local</h2>
+      <small
+        >Estos resultados se guardan como JSON en el navegador. Luego podrían
+        enviarse a una base de datos real.</small
+      >
+      <table>
+        <thead>
+          <tr>
+            <th>Jugador</th>
+            <th>Puntaje</th>
+            <th>Papas</th>
+            <th>Errores</th>
+            <th>Precisión</th>
+            <th>Fecha</th>
+          </tr>
+        </thead>
+        <tbody id="rankingBody"></tbody>
+      </table>
+    </section>
+    <script>
+      const API_URL = "http://34.171.225.167:3004/api/wikipapa-resultados";
+
+      let GAME_TIME = 30;
+      let PLAYER_SPEED = 30;
+      let OBJECT_SPEED = 4;
+      let POTATO_POINTS = 10;
+      let STONE_PENALTY = 7;
+      let OBJECT_CREATION_TIME = 700;
+
+      let score = 0,
+        timeLeft = GAME_TIME,
+        potatoesCaught = 0,
+        errors = 0,
+        totalAttempts = 0,
+        gameRunning = false,
+        gameInterval,
+        timerInterval;
+
+      const game = document.getElementById("game"),
+        basket = document.getElementById("basket"),
+        message = document.getElementById("message");
+
+      function updateText() {
+        const accuracy =
+          totalAttempts === 0
+            ? 0
+            : Math.round((potatoesCaught / totalAttempts) * 100);
+
+        document.getElementById("score").innerText = score;
+        document.getElementById("time").innerText = timeLeft;
+        document.getElementById("potatoes").innerText = potatoesCaught;
+        document.getElementById("errors").innerText = errors;
+        document.getElementById("accuracy").innerText = accuracy + "%";
+      }
+
+      document.addEventListener("keydown", function (event) {
+        if (!gameRunning) return;
+
+        let left = basket.offsetLeft;
+        const maxLeft = game.clientWidth - basket.clientWidth;
+
+        if (event.key === "ArrowLeft")
+          basket.style.left = Math.max(0, left - PLAYER_SPEED) + "px";
+
+        if (event.key === "ArrowRight")
+          basket.style.left = Math.min(maxLeft, left + PLAYER_SPEED) + "px";
+      });
+
+      function createObject() {
+        const obj = document.createElement("div");
+        obj.classList.add("obj");
+
+        const isPotato = Math.random() > 0.3;
+        obj.dataset.type = isPotato ? "potato" : "stone";
+
+        const potatoTypes = ["🥔", "🍠"];
+
+        obj.innerText = isPotato
+          ? potatoTypes[Math.floor(Math.random() * potatoTypes.length)]
+          : "🪨";
+
+        obj.style.left =
+          Math.floor(Math.random() * (game.clientWidth - 45)) + "px";
+
+        game.appendChild(obj);
+
+        let top = -40;
+
+        const fall = setInterval(function () {
+          if (!gameRunning) {
+            obj.remove();
+            clearInterval(fall);
+            return;
+          }
+
+          top += OBJECT_SPEED;
+          obj.style.top = top + "px";
+
+          if (checkCollision(basket, obj)) {
+            totalAttempts++;
+
+            if (obj.dataset.type === "potato") {
+              score += POTATO_POINTS;
+              potatoesCaught++;
+            } else {
+              score = Math.max(0, score - STONE_PENALTY);
+              errors++;
+            }
+
+            updateText();
+            obj.remove();
+            clearInterval(fall);
+          }
+
+          if (top > game.clientHeight) {
+            obj.remove();
+            clearInterval(fall);
+          }
+        }, 25);
+      }
+
+      function checkCollision(a, b) {
+        const r1 = a.getBoundingClientRect(),
+          r2 = b.getBoundingClientRect();
+
+        return !(
+          r1.right < r2.left ||
+          r1.left > r2.right ||
+          r1.bottom < r2.top ||
+          r1.top > r2.bottom
+        );
+      }
+
+      function startGame() {
+        const name = document.getElementById("playerName").value.trim();
+
+        if (name === "") {
+          alert("Primero escribe tu nombre.");
+          return;
+        }
+
+        document.querySelectorAll(".obj").forEach((o) => o.remove());
+
+        score = 0;
+        timeLeft = GAME_TIME;
+        potatoesCaught = 0;
+        errors = 0;
+        totalAttempts = 0;
+        gameRunning = true;
+
+        basket.style.left = "410px";
+        message.style.display = "none";
+
+        updateText();
+
+        clearInterval(gameInterval);
+        clearInterval(timerInterval);
+
+        gameInterval = setInterval(createObject, OBJECT_CREATION_TIME);
+
+        timerInterval = setInterval(function () {
+          timeLeft--;
+          updateText();
+
+          if (timeLeft <= 0) endGame(name);
+        }, 1000);
+      }
+
+      function endGame(name) {
+        gameRunning = false;
+
+        clearInterval(gameInterval);
+        clearInterval(timerInterval);
+
+        const accuracy =
+          totalAttempts === 0
+            ? 0
+            : Math.round((potatoesCaught / totalAttempts) * 100);
+
+        const result = {
+          jugador: name,
+          puntaje: score,
+          papas: potatoesCaught,
+          errores: errors,
+          precision: accuracy,
+          precision_texto: accuracy + "%",
+          duracion_segundos: GAME_TIME,
+          fecha: new Date().toLocaleString(),
+          juego: "Wikipapa Challenge",
+          fuente: "taller_html_local",
+        };
+
+        saveScore(result);
+        renderRanking();
+        saveScoreToServer(result);
+
+        message.innerHTML =
+          "Juego terminado<br>Puntaje final: " +
+          score +
+          "<br>Precisión: " +
+          accuracy +
+          "%";
+
+        message.style.display = "flex";
+      }
+
+      function saveScore(result) {
+        const scores = JSON.parse(localStorage.getItem("wikipapaScores")) || [];
+        scores.push(result);
+        localStorage.setItem("wikipapaScores", JSON.stringify(scores));
+      }
+
+      async function saveScoreToServer(result) {
+        try {
+          const response = await fetch(API_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(result),
+          });
+
+          const data = await response.json();
+
+          console.log("Respuesta del servidor:", data);
+
+          if (!response.ok || data.success === false) {
+            alert(
+              "No se guardó en servidor: " +
+                (data.message || "Error desconocido"),
+            );
+            return;
+          }
+
+          alert("Resultado guardado en servidor correctamente.");
+        } catch (error) {
+          console.error("No se pudo guardar en el servidor:", error);
+          alert("No se pudo conectar con el servidor. Revisa consola o CORS.");
+        }
+      }
+
+      function renderRanking() {
+        const scores = JSON.parse(localStorage.getItem("wikipapaScores")) || [];
+
+        scores.sort((a, b) => b.puntaje - a.puntaje);
+
+        const body = document.getElementById("rankingBody");
+        body.innerHTML = "";
+
+        scores.slice(0, 10).forEach((row) => {
+          body.innerHTML += `<tr>
+        <td>${row.jugador}</td>
+        <td>${row.puntaje}</td>
+        <td>${row.papas}</td>
+        <td>${row.errores}</td>
+        <td>${row.precision_texto || row.precision}</td>
+        <td>${row.fecha}</td>
+      </tr>`;
+        });
+      }
+
+      function clearScores() {
+        localStorage.removeItem("wikipapaScores");
+        renderRanking();
+      }
+
+      renderRanking();
+      updateText();
+    </script>
+  </body>
+</html>
